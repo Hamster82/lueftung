@@ -23,6 +23,7 @@
 #include <Update.h>
 #include <HTTPUpdate.h>
 #include <WiFiClientSecure.h>
+#include <esp_task_wdt.h>
 #include <Preferences.h>
 #include <LittleFS.h>
 #include <ArduinoJson.h>
@@ -31,7 +32,7 @@
 #include <vector>
 #include <time.h>
 
-#define FW_VERSION "1.2.2"
+#define FW_VERSION "1.2.3"
 #ifndef FW_VARIANT
 #define FW_VARIANT "devkit"
 #endif
@@ -71,6 +72,7 @@ struct Config {
   uint8_t repeat = 1;            // wie oft ein Befehl gesendet wird
   uint16_t sendGapMs = 30;       // Pause zwischen gesendeten Telegrammen
   uint32_t filterIntervalH = 2160;
+  bool dailyRestart = true;      // vorsorglicher Neustart 04:00
 } cfg;
 
 struct Command {
@@ -244,6 +246,7 @@ void loadConfig() {
   cfg.repeat = d["repeat"] | 1;
   cfg.sendGapMs = d["sendGapMs"] | 30;
   cfg.filterIntervalH = d["filterIntervalH"] | 2160;
+  cfg.dailyRestart = d["dailyRestart"] | true;
   if (cfg.gapChars < 1) cfg.gapChars = 1;
   if (cfg.gapChars > 90) cfg.gapChars = 90;
   if (cfg.repeat < 1) cfg.repeat = 1;
@@ -261,6 +264,7 @@ void saveConfig() {
   d["repeat"] = cfg.repeat;
   d["sendGapMs"] = cfg.sendGapMs;
   d["filterIntervalH"] = cfg.filterIntervalH;
+  d["dailyRestart"] = cfg.dailyRestart;
   writeJson("/config.json", d);
 }
 
@@ -437,6 +441,7 @@ bool protoOnFrame(const uint8_t *d, size_t n);   // proto.h
 bool protoHandles(const String &key);
 bool protoSend(const String &key);
 void protoToJson(JsonObject o);
+void healthToJson(JsonObject o);   // health.h
 
 void processFrame(const RawFrame &f) {
   bool recognized = protoOnFrame(f.d, f.len);
@@ -588,6 +593,7 @@ void apiStatus() {
   ota["error"] = otaError;
   ota["file"] = UPDATE_FILE;
   protoToJson(d["proto"].to<JsonObject>());
+  healthToJson(d["health"].to<JsonObject>());
   d["uptimeS"] = millis() / 1000;
   d["ap"] = apMode;
   d["ip"] = apMode ? WiFi.softAPIP().toString() : WiFi.localIP().toString();
@@ -853,6 +859,7 @@ void apiConfigGet() {
   d["repeat"] = cfg.repeat;
   d["sendGapMs"] = cfg.sendGapMs;
   d["filterIntervalH"] = cfg.filterIntervalH;
+  d["dailyRestart"] = cfg.dailyRestart;
   sendJson(d);
 }
 
@@ -866,6 +873,7 @@ void apiConfigSet() {
   if (d["repeat"].is<int>()) cfg.repeat = constrain((int)d["repeat"], 1, 5);
   if (d["sendGapMs"].is<int>()) cfg.sendGapMs = constrain((int)d["sendGapMs"], 0, 1000);
   if (d["filterIntervalH"].is<uint32_t>()) cfg.filterIntervalH = d["filterIntervalH"];
+  if (d["dailyRestart"].is<bool>()) cfg.dailyRestart = d["dailyRestart"];
   if (d["hostname"].is<const char *>()) { cfg.hostname = d["hostname"].as<String>(); wifiChanged = true; }
   if (d["ssid"].is<const char *>()) { cfg.ssid = d["ssid"].as<String>(); wifiChanged = true; }
   if (d["pass"].is<const char *>()) { cfg.pass = d["pass"].as<String>(); wifiChanged = true; }
@@ -912,6 +920,8 @@ void runGithubOta() {
   prefs.putULong("runtime", runtimeSec);
   WiFiClientSecure cli;
   cli.setInsecure();
+  cli.setHandshakeTimeout(20);
+  httpUpdate.onProgress([](int, int) { esp_task_wdt_reset(); });
   httpUpdate.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
   httpUpdate.rebootOnUpdate(false);
   String url = String("https://github.com/Hamster82/lueftung/releases/latest/download/") + UPDATE_FILE;
@@ -936,6 +946,7 @@ void apiRestart() {
 // ================================================================= Klima
 #include "klima.h"
 #include "proto.h"
+#include "health.h"
 
 // ================================================================= Webseiten
 const char PAGE_ROOT[] PROGMEM = R"HTML(<!doctype html><html lang="de"><head><meta charset="utf-8">
@@ -1109,9 +1120,11 @@ void setup() {
   server.begin();
   lastSecTick = millis();
   Serial.printf("Bereit: %s\n", apMode ? WiFi.softAPIP().toString().c_str() : WiFi.localIP().toString().c_str());
+  healthSetup();
 }
 
 void loop() {
+  healthLoop();
   if (apMode) dns.processNextRequest();
   server.handleClient();
 

@@ -157,6 +157,15 @@ private fun DeviceCard(vm: MainViewModel, status: Status?, error: String?) {
     Section("Gerät") {
         if (status != null) {
             Text("Verbunden · Firmware ${status.fw} · ${status.ip}", style = MaterialTheme.typography.bodyMedium)
+            val up = status.uptimeS
+            Text(
+                "Läuft seit " + (if (up >= 86400) "${up / 86400} d ${up % 86400 / 3600} h" else "${up / 3600} h ${up % 3600 / 60} min") +
+                    (if (status.bootCause.isNotEmpty()) " · letzter Start: ${status.bootCause}" else "") +
+                    (if (status.wifiReconnects > 0) " · WLAN neu verbunden: ${status.wifiReconnects}×" else "") +
+                    (if (status.maxAlloc > 0) " · Speicher frei: ${status.maxAlloc / 1024} kB" else ""),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         } else {
             Text(error ?: "Nicht verbunden", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         }
@@ -219,6 +228,7 @@ private fun BusConfigCard(vm: MainViewModel) {
     var repeat by remember(c) { mutableStateOf(c.repeat.toString()) }
     var sendGap by remember(c) { mutableStateOf(c.sendGapMs.toString()) }
     var filterH by remember(c) { mutableStateOf(c.filterIntervalH.toString()) }
+    var daily by remember(c) { mutableStateOf(c.dailyRestart) }
     var menu by remember { mutableStateOf(false) }
 
     Section("Bus-Einstellungen") {
@@ -242,6 +252,14 @@ private fun BusConfigCard(vm: MainViewModel) {
             NumField("Sendeabstand ms", sendGap, Modifier.weight(1f)) { sendGap = it }
             NumField("Filter alle (h)", filterH, Modifier.weight(1f)) { filterH = it }
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Täglicher Neustart um 4:00", style = MaterialTheme.typography.bodyMedium)
+                Text("Vorsorglich gegen Hänger nach langer Laufzeit. Einstellungen bleiben erhalten.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = daily, onCheckedChange = { daily = it })
+        }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = {
@@ -251,7 +269,8 @@ private fun BusConfigCard(vm: MainViewModel) {
                         gapChars = gap.toIntOrNull() ?: c.gapChars,
                         repeat = repeat.toIntOrNull() ?: c.repeat,
                         sendGapMs = sendGap.toIntOrNull() ?: c.sendGapMs,
-                        filterIntervalH = filterH.toIntOrNull() ?: c.filterIntervalH
+                        filterIntervalH = filterH.toIntOrNull() ?: c.filterIntervalH,
+                        dailyRestart = daily
                     )
                 )
             }) { Text("Speichern") }

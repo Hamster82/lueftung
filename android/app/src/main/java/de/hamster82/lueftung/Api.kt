@@ -39,6 +39,10 @@ data class Status(
     val otaState: String = "",
     val otaError: String = "",
     val proto: ProtoInfo? = null,
+    val bootCause: String = "",
+    val uptimeS: Long = 0,
+    val maxAlloc: Long = 0,
+    val wifiReconnects: Long = 0,
 )
 
 data class ProtoInfo(
@@ -131,6 +135,7 @@ data class DeviceConfig(
     val repeat: Int,
     val sendGapMs: Int,
     val filterIntervalH: Int,
+    val dailyRestart: Boolean = true,
 )
 
 data class BaudResult(val baud: Int, val minPulseUs: Int, val samples: Int, val hint: String)
@@ -220,6 +225,10 @@ class Api(private val hostProvider: () -> String) {
             otaState = o.optJSONObject("ota")?.optString("state").orEmpty(),
             otaError = o.optJSONObject("ota")?.optString("error").orEmpty(),
             proto = parseProto(o.optJSONObject("proto")),
+            bootCause = o.optJSONObject("health")?.optString("bootCause").orEmpty(),
+            uptimeS = o.optLong("uptimeS"),
+            maxAlloc = o.optJSONObject("health")?.optLong("maxAlloc") ?: 0,
+            wifiReconnects = o.optJSONObject("health")?.optLong("wifiReconnects") ?: 0,
         )
     }
 
@@ -302,7 +311,8 @@ class Api(private val hostProvider: () -> String) {
         val o = JSONObject(request("GET", "/api/config"))
         return DeviceConfig(
             o.optString("ssid"), o.optString("hostname"), o.optInt("baud"), o.optString("format"),
-            o.optInt("gapChars"), o.optInt("repeat"), o.optInt("sendGapMs"), o.optInt("filterIntervalH")
+            o.optInt("gapChars"), o.optInt("repeat"), o.optInt("sendGapMs"), o.optInt("filterIntervalH"),
+            o.optBoolean("dailyRestart", true)
         )
     }
 
@@ -311,6 +321,7 @@ class Api(private val hostProvider: () -> String) {
             "/api/config", JSONObject()
                 .put("baud", c.baud).put("format", c.format).put("gapChars", c.gapChars)
                 .put("repeat", c.repeat).put("sendGapMs", c.sendGapMs).put("filterIntervalH", c.filterIntervalH)
+                .put("dailyRestart", c.dailyRestart)
         )
     }
 

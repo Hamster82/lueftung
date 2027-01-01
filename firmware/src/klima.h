@@ -218,6 +218,7 @@ bool fetchWeather() {
   if (isnan(kcfg.lat) || isnan(kcfg.lon)) { weatherErr = "kein Ort eingestellt"; return false; }
   WiFiClientSecure cli;
   cli.setInsecure();   // reine Wetterdaten, kein Zertifikatsabgleich noetig
+  cli.setHandshakeTimeout(15);
   HTTPClient http;
   http.setTimeout(8000);
   http.setConnectTimeout(6000);
